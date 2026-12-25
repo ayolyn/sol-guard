@@ -1,0 +1,45 @@
+# SolGuard — Solana Autonomous Agent Pre-Sign Policy Engine
+
+**SolGuard** is a lightweight, zero-custody TypeScript policy engine that inspects Solana `Transaction` and `VersionedTransaction` (v0 & legacy) instructions **before** an autonomous agent or wallet signs them.
+
+## Why SolGuard?
+Autonomous Solana agents and blind-signing swap routers frequently receive unsigned transactions from external APIs, MCP tools, or LLMs. Signing without pre-flight decoding exposes wallets to:
+- Oversized SOL/token drains exceeding mandate limits
+- Split-drain attacks (multiple small transfers bypassing per-tx caps)
+- Hidden `SystemProgram.assign`, SPL `SetAuthority`, or `CloseAccount` authority hijacks
+- Calls to unapproved programs or denylisted addresses
+
+## Features
+- Decodes both legacy `Transaction` and `VersionedTransaction` (v0) instructions
+- Enforces per-transaction and rolling 24-hour (`RollingSpendLedger`) lamport caps
+- Enforces strict program allowlists and recipient allowlist/denylist rules
+- Blocks `SystemProgram.assign`, SPL Token `SetAuthority`, and `CloseAccount` hijacks
+- Produces deterministic `PolicyVerdict` objects (`allowed`, `riskScore`, `violations`, `decodedInstructions`)
+
+## Quick Start
+```bash
+npm install
+npm test
+npm run typecheck
+npm run demo
+```
+
+## Example
+```ts
+import { createDefaultMandate, evaluateTransaction, RollingSpendLedger } from './src/policy.js';
+
+const mandate = createDefaultMandate({
+  maxLamportsPerTx: 500_000_000n,  // 0.5 SOL
+  maxLamportsPerDay: 1_500_000_000n, // 1.5 SOL
+});
+const ledger = new RollingSpendLedger();
+const verdict = evaluateTransaction(tx, mandate, ledger);
+
+if (!verdict.allowed) {
+  throw new Error(`Blocked by SolGuard: ${verdict.violations.map((v) => v.code).join(', ')}`);
+}
+```
+
+## Author
+- GitHub: `@ayolyn`
+- Solana: `Fh3dgLtP9TQ71sCV5ebbEajriLPczAbsjVkJyesDRjgz`

@@ -1,0 +1,21 @@
+{
+  "name": "sol-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Solana Agent Mandate & Transaction Safety Guardrails — pre-sign policy engine, instruction decoder, and interactive dashboard",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx src/demo.ts"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
