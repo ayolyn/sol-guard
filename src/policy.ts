@@ -1,4 +1,5 @@
 import {
+  AddressLookupTableAccount,
   PublicKey,
   SystemProgram,
   Transaction,
@@ -7,7 +8,9 @@ import {
 
 export const TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+export const ASSOCIATED_TOKEN_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const COMPUTE_BUDGET_PROGRAM_ID = 'ComputeBudget111111111111111111111111111111';
+export const JUPITER_V6_PROGRAM_ID = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
 
 export interface AgentMandate {
   /** Maximum SOL outflow (in lamports) allowed in a single transaction. */
@@ -111,8 +114,14 @@ function readU64LE(data: Uint8Array, offset: number): bigint | null {
   return view.getBigUint64(0, true);
 }
 
-/** Normalizes both legacy Transaction and VersionedTransaction (v0/legacy) into a uniform instruction list. */
-export function extractInstructions(tx: Transaction | VersionedTransaction): NormalizedInstruction[] {
+/**
+ * Normalizes both legacy Transaction and VersionedTransaction (v0/legacy) into
+ * a uniform instruction list, resolving Address Lookup Tables (ALTs) when supplied.
+ */
+export function extractInstructions(
+  tx: Transaction | VersionedTransaction,
+  lookupTables: AddressLookupTableAccount[] = []
+): NormalizedInstruction[] {
   if (tx instanceof Transaction) {
     return tx.instructions.map((ix) => ({
       programId: ix.programId.toBase58(),
@@ -122,10 +131,30 @@ export function extractInstructions(tx: Transaction | VersionedTransaction): Nor
   }
 
   const msg = tx.message;
-  const staticKeys = msg.staticAccountKeys.map((k) => k.toBase58());
+  const resolvedKeys: string[] = msg.staticAccountKeys.map((k) => k.toBase58());
+
+  if ('addressTableLookups' in msg && msg.addressTableLookups.length > 0) {
+    const byKey = new Map(lookupTables.map((t) => [t.key.toBase58(), t]));
+    const writableKeys: string[] = [];
+    const readonlyKeys: string[] = [];
+
+    for (const lookup of msg.addressTableLookups) {
+      const table = byKey.get(lookup.accountKey.toBase58());
+      for (const idx of lookup.writableIndexes) {
+        const addr = table?.state.addresses[idx];
+        writableKeys.push(addr ? addr.toBase58() : `unresolved-alt:${lookup.accountKey.toBase58()}:${idx}`);
+      }
+      for (const idx of lookup.readonlyIndexes) {
+        const addr = table?.state.addresses[idx];
+        readonlyKeys.push(addr ? addr.toBase58() : `unresolved-alt:${lookup.accountKey.toBase58()}:${idx}`);
+      }
+    }
+    resolvedKeys.push(...writableKeys, ...readonlyKeys);
+  }
+
   return msg.compiledInstructions.map((cix) => ({
-    programId: staticKeys[cix.programIdIndex] ?? `lookup:${cix.programIdIndex}`,
-    accountKeys: cix.accountKeyIndexes.map((idx) => staticKeys[idx] ?? `lookup:${idx}`),
+    programId: resolvedKeys[cix.programIdIndex] ?? `lookup:${cix.programIdIndex}`,
+    accountKeys: cix.accountKeyIndexes.map((idx) => resolvedKeys[idx] ?? `lookup:${idx}`),
     data: cix.data,
   }));
 }
@@ -186,9 +215,10 @@ export function evaluateTransaction(
   tx: Transaction | VersionedTransaction,
   mandate: AgentMandate,
   ledger?: RollingSpendLedger,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  lookupTables: AddressLookupTableAccount[] = []
 ): PolicyVerdict {
-  const raw = extractInstructions(tx);
+  const raw = extractInstructions(tx, lookupTables);
   const decoded = raw.map((ix, i) => decodeInstruction(ix, i));
   const violations: PolicyViolation[] = [];
 

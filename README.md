@@ -9,12 +9,14 @@ Autonomous Solana agents and blind-signing swap routers frequently receive unsig
 - Hidden `SystemProgram.assign`, SPL `SetAuthority`, or `CloseAccount` authority hijacks
 - Calls to unapproved programs or denylisted addresses
 
-## Features
-- Decodes both legacy `Transaction` and `VersionedTransaction` (v0) instructions
+## Features (v0.2)
+- Decodes both legacy `Transaction` and `VersionedTransaction` (v0) instructions — including **Address Lookup Table (ALT) resolution**
+- **Jupiter v6 Swap Guardrails (`src/jupiter.ts`)**: enforces `maxSlippageBps`, `allowedOutputMints`, `minOutAmount`, and blocks hidden instructions inside router-built v0 swaps
 - Enforces per-transaction and rolling 24-hour (`RollingSpendLedger`) lamport caps
 - Enforces strict program allowlists and recipient allowlist/denylist rules
 - Blocks `SystemProgram.assign`, SPL Token `SetAuthority`, and `CloseAccount` hijacks
-- Produces deterministic `PolicyVerdict` objects (`allowed`, `riskScore`, `violations`, `decodedInstructions`)
+- Interactive zero-dependency browser mandate simulator (`public/index.html`)
+- Produces deterministic `PolicyVerdict` / `SwapGuardVerdict` objects (`allowed`, `riskScore`, `violations`, `decodedInstructions`)
 
 ## Quick Start
 ```bash
