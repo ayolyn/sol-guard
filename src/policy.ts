@@ -27,6 +27,8 @@ export interface AgentMandate {
   maxInstructions: number;
   /** Block authority-mutating / account-closing instructions (System Assign, SPL SetAuthority, CloseAccount). */
   blockAuthorityChanges: boolean;
+  /** Block SPL Token & Token-2022 delegate approvals (Approve, ApproveChecked, InitializePermanentDelegate). */
+  blockDelegateApprovals?: boolean;
 }
 
 export interface DecodedInstruction {
@@ -37,13 +39,17 @@ export interface DecodedInstruction {
     | 'system_assign'
     | 'system_other'
     | 'spl_transfer'
+    | 'spl_approve'
     | 'spl_set_authority'
     | 'spl_close_account'
+    | 'token2022_permanent_delegate'
     | 'spl_other'
     | 'compute_budget'
     | 'unknown_program';
   lamportsOut?: bigint;
   recipient?: string;
+  delegate?: string;
+  tokenAmount?: bigint;
 }
 
 export interface PolicyViolation {
@@ -54,7 +60,8 @@ export interface PolicyViolation {
     | 'DAILY_LIMIT_EXCEEDED'
     | 'RECIPIENT_BLOCKED'
     | 'RECIPIENT_NOT_ALLOWLISTED'
-    | 'AUTHORITY_CHANGE_BLOCKED';
+    | 'AUTHORITY_CHANGE_BLOCKED'
+    | 'DELEGATE_APPROVAL_BLOCKED';
   severity: 'high' | 'critical';
   message: string;
   instructionIndex?: number;
@@ -194,6 +201,17 @@ export function decodeInstruction(ix: NormalizedInstruction, index: number): Dec
         programId: ix.programId,
         kind: 'spl_transfer',
         recipient: tag === 3 ? ix.accountKeys[1] : ix.accountKeys[2],
+        tokenAmount: readU64LE(ix.data, 1) ?? undefined,
+      };
+    }
+    // SPL Token Approve = 4 (accounts: [source, delegate, owner]), ApproveChecked = 13 ([source, mint, delegate, owner])
+    if (tag === 4 || tag === 13) {
+      return {
+        index,
+        programId: ix.programId,
+        kind: 'spl_approve',
+        delegate: tag === 4 ? ix.accountKeys[1] : ix.accountKeys[2],
+        tokenAmount: readU64LE(ix.data, 1) ?? undefined,
       };
     }
     // SPL Token SetAuthority = 6
@@ -203,6 +221,10 @@ export function decodeInstruction(ix: NormalizedInstruction, index: number): Dec
     // SPL Token CloseAccount = 9
     if (tag === 9) {
       return { index, programId: ix.programId, kind: 'spl_close_account' };
+    }
+    // Token-2022 InitializePermanentDelegate = 35
+    if (ix.programId === TOKEN_2022_PROGRAM_ID && tag === 35) {
+      return { index, programId: ix.programId, kind: 'token2022_permanent_delegate' };
     }
     return { index, programId: ix.programId, kind: 'spl_other' };
   }
@@ -258,6 +280,25 @@ export function evaluateTransaction(
         severity: 'critical',
         instructionIndex: ix.index,
         message: `Instruction #${ix.index} (${ix.kind}) mutates account authority or closes an account.`,
+      });
+    }
+
+    if (
+      mandate.blockDelegateApprovals !== false &&
+      (ix.kind === 'spl_approve' || ix.kind === 'token2022_permanent_delegate')
+    ) {
+      violations.push({
+        code: 'DELEGATE_APPROVAL_BLOCKED',
+        severity: 'critical',
+        instructionIndex: ix.index,
+        message: `Instruction #${ix.index} (${ix.kind}) grants token delegate authority${ix.delegate ? ` to ${ix.delegate}` : ''}.`,
+      });
+    } else if (ix.delegate && blockedRecipients.has(ix.delegate)) {
+      violations.push({
+        code: 'RECIPIENT_BLOCKED',
+        severity: 'critical',
+        instructionIndex: ix.index,
+        message: `Instruction #${ix.index} delegates token spending to denylisted address ${ix.delegate}.`,
       });
     }
 
@@ -327,6 +368,7 @@ export function createDefaultMandate(overrides?: Partial<AgentMandate>): AgentMa
     ],
     maxInstructions: 6,
     blockAuthorityChanges: true,
+    blockDelegateApprovals: true,
     ...overrides,
   };
 }
