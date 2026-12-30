@@ -1,5 +1,7 @@
 # SolGuard — Solana Autonomous Agent Pre-Sign Policy Engine
 
+**Live Interactive Simulator:** https://ayolyn.github.io/sol-guard/
+
 **SolGuard** is a lightweight, zero-custody TypeScript policy engine that inspects Solana `Transaction` and `VersionedTransaction` (v0 & legacy) instructions **before** an autonomous agent or wallet signs them.
 
 ## Why SolGuard?

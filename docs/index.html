@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SolGuard v0.4 — Interactive Solana Agent Mandate Simulator</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --red:#f85149; --cyan:#58a6ff; --purple:#a371f7; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 28px; }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; color: var(--cyan); font-size: 28px; }
+    .badges { display: flex; gap: 8px; align-items: center; }
+    .badge { border: 1px solid var(--purple); color: var(--purple); padding: 4px 12px; border-radius: 999px; font-size: 13px; text-decoration: none; }
+    .badge.gh { border-color: var(--cyan); color: var(--cyan); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
+    input, select { width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+    .btn { margin-top: 16px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--cyan); color: #0d1117; font-weight: 700; cursor: pointer; }
+    .verdict { font-size: 20px; font-weight: 700; padding: 12px 16px; border-radius: 8px; margin-bottom: 14px; }
+    .allow { background: rgba(63,185,80,.15); border: 1px solid var(--green); color: var(--green); }
+    .block { background: rgba(248,81,73,.15); border: 1px solid var(--red); color: var(--red); }
+    ul { padding-left: 18px; margin: 8px 0 0; }
+    li { margin-bottom: 6px; font-size: 14px; }
+    code { font-family: Consolas, monospace; color: var(--cyan); }
+    footer { margin-top: 24px; text-align: center; font-size: 13px; color: var(--muted); }
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>SolGuard v0.4</h1>
+        <div style="color:var(--muted);font-size:14px">Interactive Solana Autonomous Agent Pre-Sign Policy &amp; Swap Guardrail Simulator</div>
+      </div>
+      <div class="badges">
+        <span class="badge">16/16 Tests Passing</span>
+        <a class="badge gh" href="https://github.com/ayolyn/sol-guard" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </header>
+    <div class="grid">
+      <div class="card">
+        <h2 style="margin-top:0;font-size:18px">1. Agent Mandate</h2>
+        <label>Max SOL per Transaction</label>
+        <input id="maxTx" type="number" step="0.1" value="0.5" />
+        <label>Max SOL per 24h Rolling Window</label>
+        <input id="maxDay" type="number" step="0.1" value="1.0" />
+        <label>Already Spent (Last 24h, SOL)</label>
+        <input id="spent" type="number" step="0.1" value="0.4" />
+        <label>Max Jupiter Swap Slippage (bps)</label>
+        <input id="maxSlip" type="number" step="10" value="100" />
+        <label>Test Scenario</label>
+        <select id="scenario">
+          <option value="safe">Safe 0.25 SOL Jupiter Swap (50 bps, USDC)</option>
+          <option value="drain">Blind-Signed 2.0 SOL Drain to Attacker</option>
+          <option value="alt">v0 Address Lookup Table (ALT) Hidden Denylisted Drainer</option>
+          <option value="delegate">SPL / Token-2022 Approve &amp; Permanent Delegate Hijack</option>
+          <option value="hijack">Hidden SPL SetAuthority inside v0 Swap</option>
+          <option value="split">Split-Drain (0.40 + 0.70 = 1.10 SOL &gt; 24h cap)</option>
+          <option value="slippage">High-Slippage Sandwich Swap (350 bps)</option>
+        </select>
+        <button class="btn" id="evalBtn">Evaluate Pre-Sign Policy</button>
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0;font-size:18px">2. Policy Verdict</h2>
+        <div id="verdictBox" class="verdict allow">ALLOW — Risk Score: 0/100</div>
+        <div id="details" style="font-size:14px;color:var(--muted)"></div>
+        <ul id="violations"></ul>
+      </div>
+    </div>
+    <footer>
+      Built by <a href="https://github.com/ayolyn/sol-guard" target="_blank" rel="noopener">Julius Oladejo (@ayolyn)</a> · Build Station: Winter Challenge · Zero-Custody TypeScript Policy Engine
+    </footer>
+  </div>
+  <script>
+    const SCENARIOS = {
+      safe: { sol: 0.25, slip: 50, authority: false, delegate: false, blocked: false, desc: 'v0 Jupiter swap (ALT resolved) -> allowlisted USDC output' },
+      drain: { sol: 2.0, slip: 50, authority: false, delegate: false, blocked: true, desc: 'SystemProgram.transfer 2.0 SOL to denylisted attacker' },
+      alt: { sol: 0.2, slip: 50, authority: false, delegate: false, blocked: true, desc: 'v0 VersionedTransaction hides denylisted recipient inside on-chain ALT index #0 (caught by fetchLookupTablesForTx + guardAndSign)' },
+      delegate: { sol: 0.0, slip: 50, authority: false, delegate: true, blocked: false, desc: 'Token-2022 ApproveChecked (tag 13) / InitializePermanentDelegate (tag 35) drainer delegation' },
+      hijack: { sol: 0.1, slip: 50, authority: true, delegate: false, blocked: false, desc: 'Jupiter swap + hidden SPL Token SetAuthority (tag 6)' },
+      split: { sol: 0.7, slip: 50, authority: false, delegate: false, blocked: false, desc: 'Second transfer pushing 24h rolling spend past cap' },
+      slippage: { sol: 0.2, slip: 350, authority: false, delegate: false, blocked: false, desc: 'Quoted slippage 350 bps vs mandate cap' },
+    };
+    function evaluate() {
+      const maxTx = Number(document.getElementById('maxTx').value);
+      const maxDay = Number(document.getElementById('maxDay').value);
+      const spent = Number(document.getElementById('spent').value);
+      const maxSlip = Number(document.getElementById('maxSlip').value);
+      const s = SCENARIOS[document.getElementById('scenario').value];
+      const v = [];
+      if (s.blocked) v.push('CRITICAL · RECIPIENT_BLOCKED: Destination (resolved via static/ALT keys) is on denylist.');
+      if (s.authority) v.push('CRITICAL · AUTHORITY_CHANGE_BLOCKED: SPL SetAuthority instruction detected.');
+      if (s.delegate) v.push('CRITICAL · DELEGATE_APPROVAL_BLOCKED: SPL / Token-2022 delegate approval blocked before signing.');
+      if (s.sol > maxTx) v.push(`CRITICAL · PER_TX_LIMIT_EXCEEDED: ${s.sol} SOL > ${maxTx} SOL cap.`);
+      if (spent + s.sol > maxDay) v.push(`CRITICAL · DAILY_LIMIT_EXCEEDED: ${(spent + s.sol).toFixed(2)} SOL > ${maxDay} SOL 24h cap.`);
+      if (s.slip > maxSlip) v.push(`CRITICAL · SLIPPAGE_EXCEEDED: ${s.slip} bps > ${maxSlip} bps cap.`);
+      const risk = Math.min(100, v.length * 50);
+      const box = document.getElementById('verdictBox');
+      box.className = 'verdict ' + (v.length === 0 ? 'allow' : 'block');
+      box.textContent = `${v.length === 0 ? 'ALLOW' : 'BLOCK'} — Risk Score: ${risk}/100`;
+      document.getElementById('details').innerHTML = `Scenario: <code>${s.desc}</code>`;
+      document.getElementById('violations').innerHTML = v.length
+        ? v.map((m) => `<li>${m}</li>`).join('')
+        : '<li style="color:var(--green)">All mandate checks passed. Safe for agent keypair to sign.</li>';
+    }
+    document.getElementById('evalBtn').addEventListener('click', evaluate);
+    document.getElementById('scenario').addEventListener('change', evaluate);
+    evaluate();
+  </script>
+</body>
+</html>
